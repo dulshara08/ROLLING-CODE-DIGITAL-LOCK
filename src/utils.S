@@ -6,7 +6,7 @@
 #include "config.inc"
 
 .section .text
-.global SAVE_SEED_TO_EEPROM, EEPROM_READ, EEPROM_WRITE
+.global SAVE_SEED_TO_EEPROM, SAVE_FAIL_COUNT, EEPROM_READ, EEPROM_WRITE
 .global BEEP_ONCE, DELAY_MS, DELAY_LONG, DELAY_2SEC
 
 SAVE_SEED_TO_EEPROM:
@@ -18,6 +18,15 @@ SAVE_SEED_TO_EEPROM:
     
     ldi r17, 0x11           ; Next address (0x11)
     mov temp, seed_L
+    rcall EEPROM_WRITE
+    ret
+
+SAVE_FAIL_COUNT:
+    ; Saves the failed attempt counter at EEPROM address 0x0012,
+    ; so a power cycle cannot clear the lockout
+    ldi r18, 0x00
+    ldi r17, 0x12
+    mov temp, fail_count
     rcall EEPROM_WRITE
     ret
 

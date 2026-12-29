@@ -55,14 +55,27 @@ main:
     
     ; Check if EEPROM is uninitialized (0xFF is factory default)
     cpi seed_H, 0xFF
-    brne STATE_STANDBY      ; If valid, jump to normal operation
+    brne restore_lockout    ; If valid, keep the stored seed
     cpi seed_L, 0xFF
-    brne STATE_STANDBY
+    brne restore_lockout
     
     ; If EEPROM is blank, write a default hardcoded seed (0x1234)
     ldi seed_H, 0x12
     ldi seed_L, 0x34
     rcall SAVE_SEED_TO_EEPROM
+
+restore_lockout:
+    ; --- 4. LOCKOUT RECOVERY ---
+    ; Restore the failed attempt counter so a power cycle cannot clear it
+    ldi r18, 0x00
+    ldi r17, 0x12           ; Target EEPROM address 0x0012
+    rcall EEPROM_READ
+    cpi temp, 0xFF          ; Blank EEPROM means no failures recorded
+    breq STATE_STANDBY
+    mov fail_count, temp
+    cpi fail_count, 2
+    brlo STATE_STANDBY
+    rjmp STATE_DEADLOCK     ; Was locked before power loss, stay locked
 
 ; ==========================================
 ;        MAIN SYSTEM LOOP
@@ -145,6 +158,10 @@ wipe_authorized:
     ldi r17, 0x11
     rcall EEPROM_WRITE
 
+    ldi temp, 0xFF          ; Clear the stored failed attempt counter too
+    ldi r17, 0x12
+    rcall EEPROM_WRITE
+
     ; Signal success on the LCD only.
     ; PC5 also drives the solenoid relay, so it must stay LOW here.
     rcall LCD_CLR
@@ -167,7 +184,11 @@ halt:
 ; ==========================================
 
 UNLOCK_SYSTEM:
+    tst fail_count          ; Only write EEPROM if there is something to clear
+    breq unlock_open
     clr fail_count          ; Reset security lockouts
+    rcall SAVE_FAIL_COUNT
+unlock_open:
 
     rcall LCD_CLR
     ldi temp, 'O'
@@ -210,6 +231,7 @@ UNLOCK_SYSTEM:
 
 HANDLE_FAILURE:
     inc fail_count          ; Count the bad attempt
+    rcall SAVE_FAIL_COUNT   ; Store it before showing the result
     
     rcall LCD_CLR
     ldi temp, 'E'
@@ -238,7 +260,7 @@ HANDLE_FAILURE:
 
 STATE_DEADLOCK:
     ; Security feature: Prevents brute forcing.
-    ; Shows 2 digits derived from the seed. The user must type the "9's complement"
+    ; Shows 2 random digits, unrelated to the seed. The user must type the "9's complement"
     ; of those two digits to prove they are authorized to reset the lockout.
 
     rcall LCD_CLR       
@@ -253,15 +275,19 @@ STATE_DEADLOCK:
     ldi temp, ':'
     rcall DATA_4BIT
 
-    ; Extract 1st Challenge Digit (High nibble of seed_L)
-    mov r20, seed_L
+    ; Sample Timer0 for the challenge. Never use the seed here: that would
+    ; reveal digits of the current code.
+    in r9, TCNT0
+
+    ; Extract 1st Challenge Digit (High nibble of the sample)
+    mov r20, r9
     swap r20
     andi r20, 0x0F
     rcall MAKE_DECIMAL
     mov r8, r20             ; Store challenge digit 1 in r8
 
-    ; Extract 2nd Challenge Digit (Low nibble of seed_L)
-    mov r20, seed_L
+    ; Extract 2nd Challenge Digit (Low nibble of the sample)
+    mov r20, r9
     andi r20, 0x0F
     rcall MAKE_DECIMAL
     mov r9, r20             ; Store challenge digit 2 in r9
@@ -297,6 +323,7 @@ STATE_DEADLOCK:
     brne DEADLOCK_FAIL
 
     clr fail_count          ; Math is correct, clear the lockout
+    rcall SAVE_FAIL_COUNT
     rjmp STATE_STANDBY
 
 DEADLOCK_FAIL:
