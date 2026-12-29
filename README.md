@@ -15,7 +15,9 @@ graph TD
     classDef danger fill:#663333,stroke:#EF9A9A,stroke-width:2px,color:#fff;
 
     Start((Power On)) --> Init[Initialize Ports, LCD & EEPROM]
-    Init --> Standby[STATE_STANDBY: Display Blank]
+    Init --> LockCheck{Stored Failures >= 2?}
+    LockCheck -- No --> Standby[STATE_STANDBY: Display Blank]
+    LockCheck -- Yes --> Deadlock
     
     Standby --> KeyScan{Key Pressed?}
     
@@ -52,7 +54,7 @@ graph TD
 
     %% Apply Styles
     class Start,Standby startEnd;
-    class Validate,FailCount,RecoveryCheck,KeyScan,WipeCheck decision;
+    class Validate,FailCount,RecoveryCheck,KeyScan,WipeCheck,LockCheck decision;
     class Deadlock,Error,Lockout,Wipe,EraseEEPROM danger;
 ```
 
@@ -60,7 +62,7 @@ graph TD
 * **Rolling Code Logic:** Uses a 16-bit LFSR to generate a unique 4-digit code after every successful entry.
 * **System Wipe (Factory Reset):** Pressing the `*` key and entering the current code clears the stored seed in EEPROM, resetting the system to its default state on the next boot.
 * **Entropy Injection:** Samples hardware timer `TCNT0` during user interaction to ensure pseudo-random unpredictability.
-* **EEPROM Persistence:** Saves the security state even after power loss.
+* **EEPROM Persistence:** Saves the current code and the failed attempt count, so a power cycle does not clear a lockout.
 * **9's Complement Deadlock:** A secure challenge-response system to prevent brute-force attacks.
 
 ### 🛠️ Technical Specifications
@@ -88,7 +90,7 @@ graph TD
 * **Success:** Solenoid triggers and the next code is generated and shown in the screen for 1-2 seconds.
 
 ### **2. Deadlock Recovery**
-* If locked out (`LOCK: XY`), calculate the **9's Complement** of both digits displayed in the screen and then press '#'(e.g., if `27`, enter `72#`).These two digits also generated based on time randomization.
+* If locked out (`LOCK: XY`), calculate the **9's Complement** of both digits displayed in the screen and then press '#' (e.g., if `27`, enter `72#`). These two digits are sampled from the hardware timer and are not related to the current code.
 
 ### **3. System Wipe (Factory Reset)**
 * Press `*` while in Standby. The LCD will display **"WIPE:"**.
