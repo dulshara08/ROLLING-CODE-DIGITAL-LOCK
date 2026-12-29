@@ -20,10 +20,12 @@ graph TD
     Standby --> KeyScan{Key Pressed?}
     
     KeyScan -- # --> DisplayCode[LCD: 'CODE:' & Show Current Code]
-    KeyScan -- * --> Wipe[SYSTEM_WIPE: LCD 'WIPE']
+    KeyScan -- * --> Wipe[SYSTEM_WIPE: LCD 'WIPE:' & Enter Current Code]
     
-    Wipe --> EraseEEPROM[Overwriting EEPROM with 0xFF]
-    EraseEEPROM --> Signal[Green LED ON & System Halt]
+    Wipe --> WipeCheck{Code Correct?}
+    WipeCheck -- No --> Error
+    WipeCheck -- Yes --> EraseEEPROM[Overwriting EEPROM with 0xFF]
+    EraseEEPROM --> Signal[LCD 'WIPED' & System Halt, Lock Stays Closed]
 
     DisplayCode --> Input[GET_INPUT_STRING: Enter 4 digits]
     Input --> Validate{Validate Rolling Code}
@@ -50,13 +52,13 @@ graph TD
 
     %% Apply Styles
     class Start,Standby startEnd;
-    class Validate,FailCount,RecoveryCheck,KeyScan decision;
+    class Validate,FailCount,RecoveryCheck,KeyScan,WipeCheck decision;
     class Deadlock,Error,Lockout,Wipe,EraseEEPROM danger;
 ```
 
 ## ✨ Key Features
 * **Rolling Code Logic:** Uses a 16-bit LFSR to generate a unique 4-digit code after every successful entry.
-* **System Wipe (Factory Reset):** Pressing the `*` key clears the stored seed in EEPROM, resetting the system to its default state on the next boot.
+* **System Wipe (Factory Reset):** Pressing the `*` key and entering the current code clears the stored seed in EEPROM, resetting the system to its default state on the next boot.
 * **Entropy Injection:** Samples hardware timer `TCNT0` during user interaction to ensure pseudo-random unpredictability.
 * **EEPROM Persistence:** Saves the security state even after power loss.
 * **9's Complement Deadlock:** A secure challenge-response system to prevent brute-force attacks.
@@ -89,8 +91,9 @@ graph TD
 * If locked out (`LOCK: XY`), calculate the **9's Complement** of both digits displayed in the screen and then press '#'(e.g., if `27`, enter `72#`).These two digits also generated based on time randomization.
 
 ### **3. System Wipe (Factory Reset)**
-* Press `*` while in Standby. 
-* The LCD will display **"WIPE"**, the EEPROM will be cleared, and the Green LED will stay on.
+* Press `*` while in Standby. The LCD will display **"WIPE:"**.
+* Enter the current 4-digit code. A wrong code counts as a failed attempt.
+* The EEPROM will be cleared and the LCD will display **"WIPED"**. The lock stays closed.
 * **Note:** You must power-cycle the device after a wipe to restart with the default seed (`1234`).
 
 

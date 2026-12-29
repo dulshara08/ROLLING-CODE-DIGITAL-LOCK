@@ -114,7 +114,7 @@ SYSTEM_WIPE:
     rcall WAIT_RELEASE
     rcall LCD_CLR
     
-    ; Display "WIPE" status
+    ; Display "WIPE:" prompt
     ldi temp, 'W'
     rcall DATA_4BIT
     ldi temp, 'I'
@@ -123,6 +123,17 @@ SYSTEM_WIPE:
     rcall DATA_4BIT
     ldi temp, 'E'
     rcall DATA_4BIT
+    ldi temp, ':'
+    rcall DATA_4BIT
+
+    ; Require the current code before erasing anything
+    rcall GET_INPUT_STRING
+    rcall VALIDATE_ROLLING_CODE
+    cpi temp, 1
+    breq wipe_authorized
+    rjmp HANDLE_FAILURE     ; Wrong code counts towards the lockout
+
+wipe_authorized:
 
     ; Overwrite EEPROM Seed Addresses with 0xFF
     ldi temp, 0xFF
@@ -134,9 +145,20 @@ SYSTEM_WIPE:
     ldi r17, 0x11
     rcall EEPROM_WRITE
 
-    ; Signal Success visually
-    sbi PORTC, 5            ; Turn Green LED ON
-    
+    ; Signal success on the LCD only.
+    ; PC5 also drives the solenoid relay, so it must stay LOW here.
+    rcall LCD_CLR
+    ldi temp, 'W'
+    rcall DATA_4BIT
+    ldi temp, 'I'
+    rcall DATA_4BIT
+    ldi temp, 'P'
+    rcall DATA_4BIT
+    ldi temp, 'E'
+    rcall DATA_4BIT
+    ldi temp, 'D'
+    rcall DATA_4BIT
+
 halt:
     rjmp halt               ; Infinite loop (Forces physical reboot)
 
